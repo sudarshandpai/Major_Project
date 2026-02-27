@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>3D Laptop Portfolio</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #dedede; }
+
+  #hint {
+    position: fixed; bottom: 24px; left: 50%;
+    transform: translateX(-50%); z-index: 100;
+    background: rgba(0,0,0,0.6); color: #fff;
+    font: 13px/1 sans-serif; padding: 8px 18px;
+    border-radius: 999px; pointer-events: none;
+    opacity: 0; transition: opacity 0.4s; white-space: nowrap;
+  }
+  #hint.show { opacity: 1; }
+
+  #exitBtn {
+    position: fixed; top: 16px; right: 20px; z-index: 200;
+    background: rgba(0,0,0,0.6); color: #fff;
+    font: 14px/1 sans-serif; padding: 10px 22px;
+    border-radius: 999px; border: none; cursor: pointer;
+    display: none; transition: background 0.2s;
+  }
+  #exitBtn:hover { background: rgba(200,0,0,0.9); }
+
+  #screen-iframe {
+    position: fixed;
+    z-index: 10;
+    border: none;
+    border-radius: 8px;
+    display: none;
+    pointer-events: none;
+    background: #000;
+  }
+  #screen-iframe.active {
+    display: block;
+    pointer-events: auto;
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three":         "https://esm.sh/three@0.163.0",
+    "three/addons/": "https://esm.sh/three@0.163.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="hint"></div>
+<button id="exitBtn">✕ Exit</button>
+<iframe id="screen-iframe" src="https://os-software.vercel.app/"></iframe>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader }    from "three/addons/loaders/GLTFLoader.js";
+import { RGBELoader }    from "three/addons/loaders/RGBELoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { CSS3DRenderer, CSS3DObject } from "three/addons/renderers/CSS3DRenderer.js";
+import TWEEN from "https://esm.sh/@tweenjs/tween.js@21.0.0";
+
+/* ─── SCENE ─── */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xdedede);
+
+/* ─── CAMERA ─── */
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.01, 500);
+camera.position.set(4.184, 2.060, 1.383);
+
+/* ─── WEBGL RENDERER ─── */
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.domElement.style.cssText = "position:absolute;top:0;left:0;z-index:1;";
+document.body.appendChild(renderer.domElement);
+
+/* ─── CSS3D RENDERER ─── */
+const cssRenderer = new CSS3DRenderer();
+cssRenderer.setSize(innerWidth, innerHeight);
+cssRenderer.domElement.style.cssText = "position:absolute;top:0;left:0;z-index:2;pointer-events:none;";
+document.body.appendChild(cssRenderer.domElement);
+
+/* ─── FAKE IFRAME for CSS3D visuals only ─── */
+const IFRAME_W = 1024;
+const IFRAME_H = 640;
+
+const fakeIframe = document.createElement("iframe");
+fakeIframe.src = "https://os-software.vercel.app/";
+fakeIframe.style.cssText = `
+  width: ${IFRAME_W}px;
+  height: ${IFRAME_H}px;
+  border: none;
+  display: block;
+  pointer-events: none;
+`;
+const cssObject = new CSS3DObject(fakeIframe);
+
+/* ─── REAL IFRAME ─── */
+const realIframe = document.getElementById("screen-iframe");
+
+/* ─── CONTROLS ─── */
+const idleTarget = new THREE.Vector3(0.397, 0.172, -0.236);
+const controls   = new OrbitControls(camera, renderer.domElement);
+controls.enabled = false;
+controls.target.copy(idleTarget);
+
+/* ─── STATE ─── */
+let state    = "idle";
+let idleTime = 0;
+const IDLE_SPEED  = 0.25;
+const idleStart   = new THREE.Vector3(4.184, 2.060,  1.383);
+const idleEnd     = new THREE.Vector3(4.104, 2.088, -2.001);
+const focusPos    = new THREE.Vector3(2.083, 0.544, -1.138);
+const focusTarget = new THREE.Vector3(0.322, 0.171, -1.108);
+
+/* ─── SCREEN PROJECTION ─── */
+function toScreen(v3) {
+  const v = v3.clone().project(camera);
+  return {
+    x: ( v.x * 0.5 + 0.5) * innerWidth,
+    y: (-v.y * 0.5 + 0.5) * innerHeight,
+  };
+}
+
+function positionRealIframe() {
+  const hw = IFRAME_W / 2;
+  const hh = IFRAME_H / 2;
+
+  const pts = [
+    new THREE.Vector3(-hw,  hh, 0),
+    new THREE.Vector3( hw,  hh, 0),
+    new THREE.Vector3(-hw, -hh, 0),
+    new THREE.Vector3( hw, -hh, 0),
+  ].map(lc => toScreen(lc.clone().applyMatrix4(cssObject.matrixWorld)));
+
+  const xs = pts.map(p => p.x);
+  const ys = pts.map(p => p.y);
+
+  const left   = Math.min(...xs);
+  const top    = Math.min(...ys);
+  const right  = Math.max(...xs);
+  const bottom = Math.max(...ys);
+
+  realIframe.style.left   = left-5        + "px";
+  realIframe.style.top    = top          + "px";
+  realIframe.style.width  = (right-left) + "px";
+  realIframe.style.height = (bottom-top +105) + "px";
+  realIframe.style.transform = "";
+  realIframe.style.transformOrigin = "center top";
+realIframe.style.transform = "perspective(1200px) rotateX(-14deg)";
+}
+
+/* ─── UI ─── */
+const hint    = document.getElementById("hint");
+const exitBtn = document.getElementById("exitBtn");
+let hintTimer = null;
+
+function showHint(msg, ms = 0) {
+  clearTimeout(hintTimer);
+  hint.textContent = msg;
+  hint.classList.add("show");
+  if (ms) hintTimer = setTimeout(() => hint.classList.remove("show"), ms);
+}
+function hideHint() {
+  clearTimeout(hintTimer);
+  hint.classList.remove("show");
+}
+
+exitBtn.addEventListener("click", () => {
+  if (state === "focused") go("return");
+});
+
+/* ─── ENV ─── */
+const pmrem = new THREE.PMREMGenerator(renderer);
+new RGBELoader().load("venice_sunset_1k.hdr", hdr => {
+  scene.environment = pmrem.fromEquirectangular(hdr).texture;
+  hdr.dispose(); pmrem.dispose();
+});
+
+/* ─── GROUND ─── */
+const groundHeight = 0.1;
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(50, 50),
+  new THREE.ShadowMaterial({ opacity: 0.25 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.position.y = groundHeight;
+ground.receiveShadow = true;
+scene.add(ground);
+
+/* ─── LIGHT ─── */
+const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+sun.position.set(5, 10, 5);
+sun.castShadow = true;
+scene.add(sun);
+
+/* ─── LOAD MODEL ─── */
+let mixer, screenMesh;
+
+new GLTFLoader().load("scene.glb", gltf => {
+  const model = gltf.scene;
+  scene.add(model);
+
+  const box  = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  model.scale.setScalar(2 / size.y);
+
+  const box2 = new THREE.Box3().setFromObject(model);
+  model.position.y -= box2.min.y - groundHeight + 0.1;
+
+  model.traverse(o => {
+    if (o.name === "Cube_Screen_0") screenMesh = o;
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; }
+  });
+
+  if (screenMesh) {
+    const pos   = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    screenMesh.getWorldPosition(pos);
+    screenMesh.getWorldScale(scale);
+
+    cssObject.position.copy(pos);
+    cssObject.rotateZ( Math.PI / 2);
+    cssObject.rotateX( Math.PI / 2);
+    cssObject.rotateZ(-Math.PI / 2);
+    cssObject.rotateX(0);
+    cssObject.translateZ(0.002);
+    cssObject.scale.set(scale.x / 563, scale.y / 530, 1);
+    scene.add(cssObject);
+  }
+
+  if (gltf.animations.length) {
+    mixer = new THREE.AnimationMixer(model);
+    gltf.animations.forEach(clip => mixer.clipAction(clip).play());
+  }
+
+  showHint("Click the laptop to interact");
+});
+
+/* ─── TWEEN CAMERA ─── */
+let tween1 = null, tween2 = null;
+
+function tweenCamera(toPos, toTgt, ms, done) {
+  if (tween1) tween1.stop();
+  if (tween2) tween2.stop();
+
+  const p = { x: camera.position.x, y: camera.position.y, z: camera.position.z };
+  const t = { x: controls.target.x,  y: controls.target.y,  z: controls.target.z };
+
+  tween1 = new TWEEN.Tween(p)
+    .to({ x: toPos.x, y: toPos.y, z: toPos.z }, ms)
+    .easing(TWEEN.Easing.Cubic.InOut)
+    .onUpdate(() => camera.position.set(p.x, p.y, p.z))
+    .start();
+
+  tween2 = new TWEEN.Tween(t)
+    .to({ x: toTgt.x, y: toTgt.y, z: toTgt.z }, ms)
+    .easing(TWEEN.Easing.Cubic.InOut)
+    .onUpdate(() => controls.target.set(t.x, t.y, t.z))
+    .onComplete(() => { if (done) done(); })
+    .start();
+}
+
+/* ─── STATE MACHINE ─── */
+function go(dir) {
+  if (dir === "focus" && (state === "idle" || state === "returning")) {
+    state = "focusing";
+    hideHint();
+
+    tweenCamera(focusPos, focusTarget, 900, () => {
+      state = "focused";
+
+      // Hide fake, show real
+      fakeIframe.style.visibility = "hidden";
+      positionRealIframe();
+      realIframe.classList.add("active");
+
+      exitBtn.style.display = "block";
+      showHint("Click ✕ Exit or press Esc to go back", 3000);
+    });
+
+  } else if (dir === "return" && (state === "focused" || state === "focusing")) {
+    state = "returning";
+
+    // Hide real, show fake
+    realIframe.classList.remove("active");
+    fakeIframe.style.visibility = "visible";
+
+    exitBtn.style.display = "none";
+    hideHint();
+
+    tweenCamera(idleStart, idleTarget, 900, () => {
+      state    = "idle";
+      idleTime = 0;
+      showHint("Click the laptop to interact");
+    });
+  }
+}
+
+/* ─── INPUT ─── */
+renderer.domElement.addEventListener("pointerdown", () => {
+  if (state === "idle") go("focus");
+});
+
+window.addEventListener("keydown", e => {
+  if (e.key === "Escape" && state === "focused") go("return");
+});
+
+/* ─── LOOP ─── */
+const clock = new THREE.Clock();
+
+(function animate() {
+  requestAnimationFrame(animate);
+
+  const dt = clock.getDelta();
+  if (mixer) mixer.update(dt);
+
+  if (state === "idle") {
+    idleTime += dt * IDLE_SPEED;
+    const t = (Math.sin(idleTime) + 1) / 2;
+    const ease = t * t * (3 - 2 * t);
+    camera.position.lerpVectors(idleStart, idleEnd, ease);
+    controls.target.copy(idleTarget);
+  }
+
+  TWEEN.update();
+  controls.update();
+
+  renderer.render(scene, camera);
+  cssRenderer.render(scene, camera);
+})();
+
+/* ─── RESIZE ─── */
+addEventListener("resize", () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  cssRenderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
